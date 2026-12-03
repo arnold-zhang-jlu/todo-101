@@ -8,13 +8,28 @@ umask 077
 : "${DEPLOY_KNOWN_HOSTS:?Missing DEPLOY_KNOWN_HOSTS}"
 : "${RELEASE_IMAGE:?Missing RELEASE_IMAGE}"
 : "${GITHUB_SHA:?Missing GITHUB_SHA}"
-[[ "$DEPLOY_HOST" == '47.97.229.215' ]]
-[[ "$DEPLOY_USER" == 'todo101-deploy' ]]
-[[ "$GITHUB_SHA" =~ ^[a-f0-9]{40}$ ]]
+DEPLOY_HOST=$(printf '%s' "$DEPLOY_HOST" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//' | tr -d '\r\n')
+DEPLOY_USER=$(printf '%s' "$DEPLOY_USER" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//' | tr -d '\r\n')
+[[ "$DEPLOY_HOST" == '47.97.229.215' ]] || {
+  echo '::error::DEPLOY_HOST must contain only 47.97.229.215 (no protocol or port)' >&2
+  exit 1
+}
+[[ "$DEPLOY_USER" == 'todo101-deploy' ]] || {
+  echo '::error::DEPLOY_USER must contain only todo101-deploy' >&2
+  exit 1
+}
+[[ "$GITHUB_SHA" =~ ^[a-f0-9]{40}$ ]] || {
+  echo '::error::GITHUB_SHA is not a full commit SHA' >&2
+  exit 1
+}
 repo='crpi-xwzjirp861qnxqp4.cn-hangzhou.personal.cr.aliyuncs.com/arnold-demo/todo101-backend'
 prefix="$repo@sha256:"
 digest="${RELEASE_IMAGE#"$prefix"}"
-[[ "$RELEASE_IMAGE" == "$prefix$digest" && "$digest" =~ ^[a-f0-9]{64}$ ]]
+[[ "$RELEASE_IMAGE" == "$prefix$digest" && "$digest" =~ ^[a-f0-9]{64}$ ]] || {
+  echo '::error::RELEASE_IMAGE must be a full digest from the configured todo101 ACR repository' >&2
+  exit 1
+}
+echo 'Deployment input validation passed; connecting to the restricted SSH entry'
 
 credentials=$(mktemp -d)
 trap 'rm -rf -- "$credentials"' EXIT
