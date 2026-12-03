@@ -12,9 +12,11 @@ React + Java 21 / Spring Boot + MySQL 的最小待办列表，支持添加、标
 
 ## 后端自动部署
 
-流水线分为 build 和 deploy 两个 Job。main 推送只构建和发布镜像，deploy 显示跳过；PR 只验证构建，不发布、不部署。构建摘要会显示 Manual deployment commit（完整提交 SHA）。
+流水线分为 build 和 deploy 两个 Job。main 推送自动构建和发布镜像，build 解析 ACR 真实摘要并传给 deploy；PR 只验证构建，不发布、不部署。
 
-部署时，在 Actions 中打开 Backend image and deploy，点击 Run workflow，分支选择 main，将已成功构建的完整提交 SHA 填入 image_commit，再点击运行。此次运行跳过 build，仅执行 deploy：从 ACR 拉取该提交的 SHA 标签，解析真实摘要，经受限 SSH 入口部署，核验公网版本对应所选提交。不重新构建，不生成新版本号。部署历史版本也是同一操作，请有意选择目标；镜像不存在时在连接服务器前失败。这里的手动点击是另开一次运行，不是同一次构建中的审批按钮。
+deploy 引用 production 环境，必须在 GitHub Settings → Environments → production 配置 Required reviewers。构建成功后，同一次运行中的 deploy 等待批准；点击 Review deployments，勾选 production，再点击 Approve and deploy。无需输入分支或提交，部署固定为本次构建的摘要，并核验公网提交。即使有更新的构建也不会改变已等待审批的镜像。不要删除环境审批规则，否则部署将不再暂停。
+
+Run workflow 不再有输入框，但会重新构建所选 main 提交，然后同样等待审批。审批等待期间同一 main 流水线占用串行队列；不准备部署时取消该次运行，再处理新构建。GitHub 队列不是无限保留每次推送的 FIFO 队列。审批失败回滚仍需线上验收。
 
 除 ACR Secrets 外，需要 DEPLOY_HOST（47.97.229.215）、DEPLOY_USER（todo101-deploy）、DEPLOY_SSH_KEY（专用私钥）、DEPLOY_KNOWN_HOSTS（预先核验的服务器公钥）。私钥只在部署步骤写入临时文件，步骤结束清理；SSH 强制核验服务器身份。服务器须保留 /usr/local/sbin/todo101-deploy-entry、sudo 放行规则及受限 authorized_keys，并已通过 docker login 登录 ACR。
 
