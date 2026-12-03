@@ -104,7 +104,7 @@ jobs:
         timeout-minutes: 10
         env:
           EXPECTED_COMMIT: ${{ github.sha }}
-          RELEASE_IMAGE: ${{ format('{0}/arnold-demo/todo101-backend${1}', secrets.ACR_REGISTRY, needs.build.outputs.digest) }}
+          RELEASE_IMAGE: ${{ format('{0}/arnold-demo/todo101-backend@{1}', secrets.ACR_REGISTRY, needs.build.outputs.digest) }}
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
           DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
           DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
