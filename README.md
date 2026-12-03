@@ -12,7 +12,9 @@ React + Java 21 / Spring Boot + MySQL 的最小待办列表，支持添加、标
 
 ## 后端自动部署
 
-main 推送或在 main 手动运行流水线时，构建成功后从 ACR 拉取 SHA 标签并解析仓库真实摘要，随后通过受限 SSH 入口部署，最后核验公网 /api/version 的提交与本次提交一致。PR 不发布、不部署；整个流水线串行执行，避免构建与部署相互穿插。重新运行旧提交仍会部署旧版本，请仅在有意回滚时操作。
+流水线分为 build 和 deploy 两个 Job。main 推送只构建和发布镜像，deploy 显示跳过；PR 只验证构建，不发布、不部署。构建摘要会显示 Manual deployment commit（完整提交 SHA）。
+
+部署时，在 Actions 中打开 Backend image and deploy，点击 Run workflow，分支选择 main，将已成功构建的完整提交 SHA 填入 image_commit，再点击运行。此次运行跳过 build，仅执行 deploy：从 ACR 拉取该提交的 SHA 标签，解析真实摘要，经受限 SSH 入口部署，核验公网版本对应所选提交。不重新构建，不生成新版本号。部署历史版本也是同一操作，请有意选择目标；镜像不存在时在连接服务器前失败。这里的手动点击是另开一次运行，不是同一次构建中的审批按钮。
 
 除 ACR Secrets 外，需要 DEPLOY_HOST（47.97.229.215）、DEPLOY_USER（todo101-deploy）、DEPLOY_SSH_KEY（专用私钥）、DEPLOY_KNOWN_HOSTS（预先核验的服务器公钥）。私钥只在部署步骤写入临时文件，步骤结束清理；SSH 强制核验服务器身份。服务器须保留 /usr/local/sbin/todo101-deploy-entry、sudo 放行规则及受限 authorized_keys，并已通过 docker login 登录 ACR。
 

@@ -5,6 +5,11 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      image_commit:
+        description: 'Deploy an already built image: full 40-character commit SHA'
+        required: true
+        type: string
 permissions:
   contents: read
   actions: read
@@ -12,8 +17,9 @@ concurrency:
   group: backend-image-${{ github.ref }}
   cancel-in-progress: false
 jobs:
-  image:
-    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
+  build:
+    name: Build image
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -59,13 +65,39 @@ jobs:
         run: |
           echo "Version: $VERSION" >> "$GITHUB_STEP_SUMMARY"
           echo "$REGISTRY/arnold-demo/todo101-backend@$DIGEST" >> "$GITHUB_STEP_SUMMARY"
+          echo "Manual deployment commit: $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+  deploy:
+    name: Deploy selected image
+    needs: build
+    if: always() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Validate selected commit
+        env:
+          IMAGE_COMMIT: ${{ inputs.image_commit }}
+        run: |
+          if [[ ! "$IMAGE_COMMIT" =~ ^[a-f0-9]{40}$ ]]; then
+            echo '::error::image_commit must be a full 40-character lowercase commit SHA'
+            exit 1
+          fi
+      - name: Login to ACR
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9
+        with:
+          registry: ${{ secrets.ACR_REGISTRY }}
+          username: ${{ secrets.ACR_USERNAME }}
+          password: ${{ secrets.ACR_PASSWORD }}
       - name: Resolve registry digest
         id: registry-image
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         env:
           REGISTRY: ${{ secrets.ACR_REGISTRY }}
+          IMAGE_COMMIT: ${{ inputs.image_commit }}
         run: |
-          IMAGE="$REGISTRY/arnold-demo/todo101-backend:sha-$GITHUB_SHA"
+          IMAGE="$REGISTRY/arnold-demo/todo101-backend:sha-$IMAGE_COMMIT"
           docker pull "$IMAGE"
           docker image inspect "$IMAGE" --format '{{json .RepoDigests}}' > "$RUNNER_TEMP/repo-digests.json"
           python3 - "$RUNNER_TEMP/repo-digests.json" "$REGISTRY" <<'PY'
@@ -87,6 +119,7 @@ jobs:
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         timeout-minutes: 10
         env:
+          EXPECTED_COMMIT: ${{ inputs.image_commit }}
           RELEASE_IMAGE: ${{ steps.registry-image.outputs.image }}
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
           DEPLOY_USER: ${{ secrets.DEPLOY_USER }}

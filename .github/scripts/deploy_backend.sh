@@ -8,6 +8,7 @@ umask 077
 : "${DEPLOY_KNOWN_HOSTS:?Missing DEPLOY_KNOWN_HOSTS}"
 : "${RELEASE_IMAGE:?Missing RELEASE_IMAGE}"
 : "${GITHUB_SHA:?Missing GITHUB_SHA}"
+GITHUB_SHA="${EXPECTED_COMMIT:-$GITHUB_SHA}"
 DEPLOY_HOST=$(printf '%s' "$DEPLOY_HOST" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//' | tr -d '\r\n')
 DEPLOY_USER=$(printf '%s' "$DEPLOY_USER" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//' | tr -d '\r\n')
 [[ "$DEPLOY_HOST" == '47.97.229.215' ]] || {
