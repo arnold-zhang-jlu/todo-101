@@ -1,5 +1,7 @@
 # 待办 API
 
+版本接口：GET /api/version，无请求体，返回 200 和 `{"version":"20261203.2","commit":"完整提交 SHA"}`。响应包含 Cache-Control: no-store；本地构建的两个字段均为 local，版本固化在后端镜像中。
+
 基础路径 `/api/todos`，JSON 编码。待办对象：`{"id":1,"title":"学习部署","completed":false}`。
 
 | 方法 | 路径 | 请求体 | 成功响应 |

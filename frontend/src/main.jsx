@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { requestTodos } from './api.js';
+import { printVersion } from './version.js';
 import './style.css';
 
 function App() {
@@ -103,3 +104,4 @@ function App() {
 }
 
 createRoot(document.getElementById('root')).render(<App />);
+printVersion();
