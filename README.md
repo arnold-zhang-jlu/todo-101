@@ -10,7 +10,15 @@ React + Java 21 / Spring Boot + MySQL 的最小待办列表，支持添加、标
 
 首次上线需要同时部署新后端、执行 frontend 中的 npm ci 和 npm run build，并将 dist 内容上传到服务器 /var/www/todo101；刷新页面打开浏览器控制台即可查看。此后只更新后端镜像也能显示新后端版本，这不是前端版本号。
 
-## 后端自动部署
+## 整站构建和审批部署
+
+前端 npm ci / npm run build 与后端构建在同一个 build Job 完成。前端产物放进发布镜像的 /app/frontend，release.json 记录与后端相同的版本和提交。只有全部构建成功才进入 production 审批；批准一次发布前后端，不需要额外上传前端。浏览器控制台另打印编译进前端的提交，便于识别浏览器是否仍缓存旧页面。
+
+首次使用前需在服务器安装 deploy/deploy-todo101-app：将 deploy 目录的两个文件上传后，以 root 执行 bash install-app-deployer.sh。安装器备份并更新受限 SSH 入口，保留原 sudo/公钥限制，不授予普通 shell、文件上传或 Docker 权限；安装本身不更新应用。更新入口后不要部署旧的纯后端镜像（缺少 /app/frontend 会在更新服务前拒绝）。
+
+整站部署先从镜像提取并校验静态文件，备份原页面和镜像摘要，再调用原后端部署脚本。后端健康且版本与前端一致才发布页面；先复制带哈希的 assets，最后原子替换 index.html，并检查 Nginx 实际返回的页面。失败时尝试恢复页面和旧后端；不会让两者同时原子切换，切换期间可能短暂出现新后端/旧页面。旧 assets 保留供已打开页面使用，备份和旧 assets 需后续按磁盘使用量清理。不要同时手工调用旧后端脚本与整站脚本。
+
+GitHub 最后校验公网 /api/version 与 /release.json 的版本、提交一致。公网链路核验失败会标记流水线失败，不额外在客户端自动回滚。宿主机 Nginx、HTTPS 和 MySQL 保持不变。
 
 流水线分为 build 和 deploy 两个 Job。main 推送自动构建和发布镜像，build 解析 ACR 真实摘要并传给 deploy；PR 只验证构建，不发布、不部署。
 
@@ -20,7 +28,9 @@ Run workflow 不再有输入框，但会重新构建所选 main 提交，然后�
 
 除 ACR Secrets 外，需要 DEPLOY_HOST（47.97.229.215）、DEPLOY_USER（todo101-deploy）、DEPLOY_SSH_KEY（专用私钥）、DEPLOY_KNOWN_HOSTS（预先核验的服务器公钥）。私钥只在部署步骤写入临时文件，步骤结束清理；SSH 强制核验服务器身份。服务器须保留 /usr/local/sbin/todo101-deploy-entry、sudo 放行规则及受限 authorized_keys，并已通过 docker login 登录 ACR。
 
-服务器部署脚本检查 /api/todos，失败会尝试恢复旧镜像；公网提交核验失败则流水线报错，不额外自动回滚。SSH 超时不代表远端已停止执行，请先用 Workbench 查看容器状态。前端、MySQL、Nginx 和 HTTPS 仍不在本流水线中部署，数据库结构变更需单独评估。首次 CI 到公网的完整部署与失败回滚仍需实际验收。
+服务器部署脚本检查 /api/todos，失败会尝试恢复旧镜像；公网提交核验失败则流水线报错。SSH 超时不代表远端已停止执行，请先用 Workbench 查看容器状态。MySQL、Nginx 和 HTTPS 仍不在本流水线中部署，数据库结构变更需单独评估。完整整站部署与失败回滚仍需真实服务器验收。
+
+本地构建 Docker 镜像前，先执行 npm ci --prefix frontend 和 npm run build --prefix frontend，再 mkdir -p backend/target/frontend && cp -a frontend/dist/. backend/target/frontend/。生产部署必须使用 CI 生成含有效 release.json 的镜像，普通本地构建不作为生产发布。
 
 ## 环境
 

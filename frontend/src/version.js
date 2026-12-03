@@ -1,4 +1,5 @@
 export async function printVersion() {
+  console.info('[todo101] 前端提交：' + (import.meta.env.VITE_FRONTEND_COMMIT || 'local'));
   try {
     const response = await fetch('/api/version', { cache: 'no-store' });
     if (!response.ok) throw new Error('版本接口请求失败');

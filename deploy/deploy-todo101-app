@@ -1,0 +1,99 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+
+repo='crpi-xwzjirp861qnxqp4.cn-hangzhou.personal.cr.aliyuncs.com/arnold-demo/todo101-backend'
+image="${1:-}"
+prefix="$repo@sha256:"
+digest="${image#"$prefix"}"
+[[ $# -eq 1 && "$image" == "$prefix$digest" && "$digest" =~ ^[a-f0-9]{64}$ ]] || exit 1
+exec 8>/run/lock/todo101-app-deploy.lock
+flock -n 8 || { echo '已有整站部署运行中'; exit 1; }
+test -f /var/www/todo101/index.html
+old_image=$(docker inspect docker-backend-1 --format '{{.Config.Image}}')
+old_digest="${old_image#"$prefix"}"
+[[ "$old_image" == "$prefix$old_digest" && "$old_digest" =~ ^[a-f0-9]{64}$ ]] || {
+  echo '旧镜像必须已按摘要部署，才能保证回滚'
+  exit 1
+}
+docker pull "$image"
+stage=$(mktemp -d /opt/todo101/docker/app-stage.XXXXXX)
+container=''
+cleanup() {
+  if [[ -n "$container" ]]; then docker rm "$container" >/dev/null || true; fi
+  rm -rf -- "$stage"
+}
+trap cleanup EXIT
+container=$(docker create "$image")
+docker cp "$container:/app/frontend/." "$stage/"
+docker rm "$container" >/dev/null
+container=''
+python3 - "$stage" <<'PY'
+import json
+from pathlib import Path
+import re
+import sys
+root = Path(sys.argv[1])
+total = 0
+for path in root.rglob('*'):
+    if path.is_symlink() or not (path.is_file() or path.is_dir()):
+        raise SystemExit('Frontend package contains a non-regular entry')
+    if path.is_file():
+        total += path.stat().st_size
+if total > 50 * 1024 * 1024:
+    raise SystemExit('Frontend package exceeds 50 MiB')
+if not (root / 'index.html').is_file() or not (root / 'assets').is_dir():
+    raise SystemExit('Frontend package is incomplete')
+release = json.loads((root / 'release.json').read_text())
+if not re.fullmatch(r'[a-f0-9]{40}', release.get('commit', '')):
+    raise SystemExit('Invalid frontend commit')
+if not re.fullmatch(r'[0-9]{8}\.[1-9][0-9]*', release.get('version', '')):
+    raise SystemExit('Invalid frontend version')
+PY
+backup="/opt/todo101/backups/app-$(date +%Y%m%d-%H%M%S)-$$"
+mkdir -p "$backup"
+cp -a /var/www/todo101 "$backup/frontend"
+printf '%s\n' "$old_image" > "$backup/previous-image.txt"
+
+/usr/local/sbin/deploy-todo101 "$image"
+publish() {
+  curl --fail --silent --show-error --max-time 10 http://127.0.0.1:8080/api/version > "$stage/backend.json" || return 1
+  python3 - "$stage/release.json" "$stage/backend.json" <<'PY' || return 1
+import json
+import sys
+with open(sys.argv[1]) as source:
+    frontend = json.load(source)
+with open(sys.argv[2]) as source:
+    backend = json.load(source)
+if frontend != backend:
+    raise SystemExit('Frontend package does not match the running backend')
+PY
+  mkdir -p /var/www/todo101/assets || return 1
+  cp -a "$stage/assets/." /var/www/todo101/assets/ || return 1
+  find /var/www/todo101/assets -type d -exec chmod 755 {} + || return 1
+  find /var/www/todo101/assets -type f -exec chmod 644 {} + || return 1
+  install -m 644 "$stage/release.json" /var/www/todo101/.release-next.json || return 1
+  mv -f /var/www/todo101/.release-next.json /var/www/todo101/release.json || return 1
+  install -m 644 "$stage/index.html" /var/www/todo101/.index-next.html || return 1
+  mv -f /var/www/todo101/.index-next.html /var/www/todo101/index.html || return 1
+  curl --fail --silent --show-error --max-time 10 \
+    --connect-to 47.97.229.215:443:127.0.0.1:443 \
+    https://47.97.229.215/ > "$stage/served.html" || return 1
+  cmp "$stage/index.html" "$stage/served.html" || return 1
+}
+if publish; then
+  echo "整站发布成功，备份：$backup"
+else
+  echo '前端发布失败，恢复旧页面和后端'
+  restored=1
+  cp -a "$backup/frontend/index.html" /var/www/todo101/.index-restore.html &&
+    mv -f /var/www/todo101/.index-restore.html /var/www/todo101/index.html || restored=0
+  if [[ -f "$backup/frontend/release.json" ]]; then
+    cp -a "$backup/frontend/release.json" /var/www/todo101/release.json || restored=0
+  else
+    rm -f /var/www/todo101/release.json || restored=0
+  fi
+  /usr/local/sbin/deploy-todo101 "$old_image" || restored=0
+  if [[ "$restored" == 1 ]]; then echo '旧版本已恢复'; else echo '回滚失败，需要立即检查'; fi
+  exit 1
+fi

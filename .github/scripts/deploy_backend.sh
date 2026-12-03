@@ -63,4 +63,17 @@ if not re.fullmatch(r'[0-9]{8}\.[1-9][0-9]*', release.get('version', '')):
     raise SystemExit('Public endpoint returned an invalid release version')
 print('公网版本核验通过：' + release['version'])
 PY
+curl --fail --silent --show-error --connect-timeout 10 --max-time 30 \
+  "https://$DEPLOY_HOST/release.json?commit=$GITHUB_SHA" > "$credentials/frontend.json"
+python3 - "$credentials/frontend.json" "$credentials/version.json" "$GITHUB_SHA" <<'PY'
+import json
+import sys
+with open(sys.argv[1]) as source:
+    frontend = json.load(source)
+with open(sys.argv[2]) as source:
+    backend = json.load(source)
+if frontend.get('commit') != sys.argv[3] or frontend.get('version') != backend.get('version'):
+    raise SystemExit('Public frontend and backend releases do not match')
+print('公网前后端版本一致：' + frontend['version'])
+PY
 printf 'Backend deployment verified: %s\n' "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
